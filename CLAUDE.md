@@ -1269,8 +1269,8 @@ What the contact on an order must hold depends on the service type. ONE table sa
   action)` (`overrides/pos_store.js`), which `editPartnerContext()` spreads into the action's
   context. ⚠ it clears in a `finally` - a key left behind would make **the next contact
   anybody edited, anywhere in Odoo** refuse to save. Three paths open that form while an order is
-  being set up and all three go through it: the modal's `addCustomerDetails()` (the picker), its
-  `editSelectedPartner()` (straight into the chosen customer's form), and
+  being set up and all three go through it: the modal's `createCustomer()` (a blank contact
+  form), its `editSelectedPartner()` (straight into the chosen customer's form), and
   `product_screen_patch`'s re-open after the modal hands back `editPartner`.
 - **The required boxes are marked BLUE before anything is wrong** -
   `static/src/contact_form/laundry_required_fields.scss`, a blue border and tint on an empty
@@ -1330,15 +1330,29 @@ What the contact on an order must hold depends on the service type. ONE table sa
 - **The modal still asks too**, in `canConfirm` via `contactOk` - the form's `required` covers a
   contact being *saved*, and this covers one that was already in the book half finished. Both read
   the one table, so they cannot disagree.
-- **`addCustomerDetails()` opens the CORE customer picker on top of the modal**, so details can be
-  added without losing the service type and schedule already keyed in (the same nesting the locker
-  picker uses). Create and Edit both live in that picker, which is why ONE method serves a new
-  customer and a returning one whose record is short of something. The partner is read back off
-  the **order**, not from the return value - the picker is what sets it there.
-  - ⚠ it sets **`order._laundryPartnerPickAllowed`** for the duration, because
-    `PosStore.selectPartner` otherwise blocks the picker on an order with no chosen purpose.
-    Without the flag the button is dead on a *skipped* order being completed
-    (`_needsLaundrySetup === false` + no `laundry_service_type` yet).
+- **New Customer opens a BLANK contact form, never the customer list** - v1.5.30,
+  `createCustomer()`, which calls `PosStore.editPartner()` with **no partner** (core reads the
+  missing `resId` as a record to create). The button says **Create Customer**.
+  - **Because the two answers to "who is this order for?" must not be able to reach each
+    other's.** It opened the core PICKER until v1.5.30, on the reasoning that Create and Edit
+    both live in there so one method could serve a new customer and a returning one whose
+    record is short of something. A picker is a LIST, and the button beside Create on each row
+    says **Edit**: on **2026-12-12** a cashier taking a walk-in pressed Edit instead, and the
+    contact she was standing on - the owner's own, which core force-loads into every session -
+    was renamed and re-addressed to the new customer, with a real PHP 520 sale rung up against
+    it. Nothing refused it, because overwriting the selected contact is exactly what Edit does.
+    See `laundry_pos_hidden` above for the other half of that fix.
+  - **An existing customer is edited from the Returning Customer search only**, where one has
+    been chosen deliberately - the row's `Edit Details`, and the green card's.
+  - **The ONE route by which Create lands on an existing customer is the duplicate-number
+    dialog**, which offers the contact that already holds the number
+    (`overrides/pos_store.js editPartner`). That is the point of the rule rather than a hole in
+    it: the number is in the book, so there is nobody new to create. The partner is therefore
+    read back from the **return value** and put on the order with `setPartnerToCurrentOrder`.
+  - ⚠ **`order._laundryPartnerPickAllowed` is GONE** (v1.5.30). It was the modal's escape
+    hatch past `PosStore.selectPartner`'s idle-order guard, needed only because the modal opened
+    the picker; a blank contact form does not come through `selectPartner` at all. Don't
+    re-introduce a path from this step into the customer list.
 - **Skip for now still skips** - it saves a partial setup by design and is not gated.
 
 ## The owner's own contact is NOT a customer - v1.5.29
