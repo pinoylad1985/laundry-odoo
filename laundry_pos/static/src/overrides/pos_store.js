@@ -188,11 +188,11 @@ patch(PosStore.prototype, {
      * the modal is shown, so existing orders without a service type are unaffected.
      */
     selectPartner(currentOrder = this.getOrder()) {
-        // _laundryPartnerPickAllowed: the New Order modal opening the picker to
-        // take a phone number it is about to require. That is the setup being
-        // done, not a cashier reaching past it, so the guard below stands aside.
+        // No escape hatch any more. The New Order modal used to open this
+        // picker for a new customer and set `_laundryPartnerPickAllowed` to
+        // get past the guard; since v1.5.30 it opens a blank contact form
+        // instead (createCustomer), which does not come through here.
         if (
-            !currentOrder?._laundryPartnerPickAllowed &&
             currentOrder?._needsLaundrySetup === false &&
             !currentOrder?.laundry_service_type
         ) {

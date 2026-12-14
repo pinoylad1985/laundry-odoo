@@ -66,4 +66,31 @@
             </xpath>
         </field>
     </record>
+    <!-- "Hide in Register" as a column on the back-office Contacts list, so a
+         contact the register will not offer can be SEEN to be hidden. Without
+         it the only sign is a customer who cannot be found at the counter,
+         which looks like a search bug.
+
+         ⚠ optional="hide" on purpose - the opposite of the rule we follow on
+         the POS Orders list. There it is "show" so Studio can see the column
+         and the owner can reposition it; here the column is for diagnosis
+         once in a while, not for reading every day, and a "Hide in Register"
+         box on every row of the contact book is noise. It is one tap away
+         under the column picker at the right of the header.
+
+         Deliberately NOT on the contact FORM: the register runs as the admin
+         user, so a checkbox on the form would be tickable by a cashier, and a
+         customer who silently disappears from the counter is a worse problem
+         than the one this is solving. The flag sets itself for internal
+         users; anything else is set from here. -->
+    <record id="view_partner_tree_laundry_hidden" model="ir.ui.view">
+        <field name="name">res.partner.list.laundry.hidden</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='category_id']" position="after">
+                <field name="laundry_pos_hidden" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
 </odoo>

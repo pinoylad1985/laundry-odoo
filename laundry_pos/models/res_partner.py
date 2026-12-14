@@ -131,11 +131,90 @@ class ResPartner(models.Model):
         for partner in self:
             partner.pos_tag_names = ", ".join(partner.category_id.mapped('name'))
 
+    # --- Contacts the REGISTER must never offer as a customer -------------
+    #
+    # Core FORCE-LOADS the logged-in user's own contact into every register
+    # session - `res.partner._load_pos_data_domain` ends with
+    # `limited_partner_ids.add(self.env.user.partner_id.id)  # Ensure current
+    # user is included` - so the owner's own contact has always sat in the
+    # customer list, indistinguishable from a customer.
+    #
+    # On 2026-12-12 a cashier serving a walk-in pressed Edit on it instead of
+    # Create: the administrator's contact was renamed to the customer's name,
+    # re-addressed, tagged, and a real sale was rung up against it. Nothing
+    # refused it, because as far as the register was concerned it was simply
+    # the customer that happened to be selected.
+    #
+    # So a STAFF contact is hidden from every customer search in the module.
+    # Staff means either of two things, because in this database most staff are
+    # not users:
+    #
+    #   * the contact holds an INTERNAL login (`res.users.share = False`) - the
+    #     owner's own contact, which is the one core force-loads; or
+    #   * the contact is an EMPLOYEE's work contact (`hr.employee.work_contact_id`).
+    #
+    # The second half is what covers the shop floor. Of 18 employees on
+    # production, exactly ONE holds a login; the other 17 - BETH, NITA, CARL and
+    # the rest - are ordinary contacts that sat in the customer search like
+    # anybody else. None of them carries a single order (checked 2026-12-14:
+    # zero `pos.order` rows across all 17), so nothing is lost by hiding them,
+    # and leaving them visible is the same accident waiting on a different name.
+    #
+    # A PORTAL user is NOT hidden - a portal login is how a real customer looks
+    # at their own orders, and several of this shop's customers have one.
+    #
+    # ⚠ Hidden from the SEARCHES, not from the data load. The owner's contact
+    # carries years of historical orders, and those orders are loaded into the
+    # register's Order List; dropping the partner they point at would leave
+    # them referencing a record the browser does not hold. Only the five
+    # customer pickers filter it out (utils/partner_search.js, the one place
+    # both the client-side match and the server-side domain are built).
+    #
+    # Computed-stored but WRITABLE (`readonly=False`), so the rule has an
+    # escape hatch both ways: a contact can be hidden by hand without being
+    # staff, and a staff member who is genuinely also a customer can be shown.
+    # Set from the back-office Contacts list ("Hide in Register", an optional
+    # column) - deliberately not from the contact form, which the register
+    # itself opens.
+    laundry_pos_hidden = fields.Boolean(
+        string="Hide in Register",
+        compute="_compute_laundry_pos_hidden",
+        store=True,
+        readonly=False,
+        help="Never offered as a customer in the Point of Sale. Set "
+             "automatically for a contact that holds an internal login or "
+             "belongs to an employee.",
+    )
+
+    @api.depends('user_ids', 'user_ids.share', 'user_ids.active', 'employee_ids')
+    def _compute_laundry_pos_hidden(self):
+        # TWO queries for the whole recordset rather than a read per partner:
+        # the field is stored, so installing it computes over the entire
+        # contact book at once.
+        #
+        # Archived counts on both sides - an archived login and a former
+        # employee are both still staff, and a contact that stopped being
+        # offered as a customer should not start being offered again the day
+        # somebody leaves.
+        staff_ids = set()
+        internal = self.env['res.users'].sudo().with_context(active_test=False).search([
+            ('share', '=', False),
+            ('partner_id', 'in', self.ids),
+        ])
+        staff_ids.update(internal.partner_id.ids)
+        employees = self.env['hr.employee'].sudo().with_context(active_test=False).search([
+            ('work_contact_id', 'in', self.ids),
+        ])
+        staff_ids.update(employees.work_contact_id.ids)
+        for partner in self:
+            partner.laundry_pos_hidden = partner.id in staff_ids
+
     @api.model
     def _load_pos_data_fields(self, config):
         fields_list = super()._load_pos_data_fields(config)
-        if 'pos_tag_names' not in fields_list:
-            fields_list.append('pos_tag_names')
+        for name in ('pos_tag_names', 'laundry_pos_hidden'):
+            if name not in fields_list:
+                fields_list.append(name)
         return fields_list
 
     # --- One customer per phone number -----------------------------------

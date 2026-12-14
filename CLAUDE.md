@@ -92,9 +92,17 @@ laundry_pos/
   products. **Turnaround is exempt** — the schedule sets it and it renders locked. The gate already
   existed: `confirm()` refuses to Add while `laundryAllAttributesSelected` is false, and the template
   prints "Please select all options before adding." Same reasoning as the New Order date strip.
-  ⚠ The deployed Odoo 19 build keys `state.attributes` by **`attribute_id.id`**; the public 19.0 source
-  has since moved to `attribute_line_id.id`. Verified against the container 2026-10-16 — re-check on
-  upgrade, as every pre-select in that file depends on it.
+  ⚠ **Core has CHANGED the key of `state.attributes` once already, and it broke this silently.**
+  Builds before `19.0-20261123` keyed it by the line's **`attribute_id.id`**; that build and later
+  key it by the attribute **LINE's own `id`**. Every pre-select, the TAT lock and the clear above
+  write into that object, so the wrong key writes nowhere: on the 2026-11-26 staging core update the
+  popup opened with core's first value ticked on all 5 services AND refused to Add
+  ("Please select all options before adding"), because the clear missed and the check read an empty
+  key. It is no longer assumed - `_laundryKeyMode()` **probes** the keys core's own `setup()` seeded
+  (one entry per line) and `_laundrySetSelected()` writes through it, so one file serves either core;
+  and `laundryAllAttributesSelected` asks core's own **`selectedValues`** instead of a state key, so
+  it cannot disagree with what is about to be submitted. Probe FIRST, before the crash guard adds any
+  entry - a stray key makes it lie.
 
 ## Navbar hub buttons (New Order / Settle Order / Order List)
 The navbar (`navbar_patch.*`) carries three buttons (desktop = text, mobile = icons). A blank order has no chosen
@@ -1166,14 +1174,44 @@ getter plus `get turnaroundType() { return this.lockerTurnaround ?? super.turnar
   Regular or Express at the door, was quoted a price for it there, and then the SHOP schedules the
   collection and the return to suit its own van - so deriving the turnaround from those times
   charges the customer for the shop's routing.
-- ⚠ **The two genuinely disagree, which is the whole point.** Wash-Dry-Fold and Press go back
-  within 24 hours of the drop whether or not express was paid for, so the 24-hour rule read a
-  REGULAR bag as express: **LX-HfgJa / order 94094, 2026-11-24** - deposited 6:38 AM, delivery
-  11:00 PM the same day = 16 hours - billed at the BGC express rate (6kg x 90 x the TURF 50% =
-  270) when the Regular rate was 6kg x 70 x 50% = 210. **60 pesos over.**
-- **It wins on EVERY locker service**, not only the two with the 24-hour clash. A turnaround the
-  customer chose and paid for is the agreed fact on any of them; a second rule for Shoe Clean and
-  Dry/Wet Clean would be a second answer to one question.
+- ⚠ **The two genuinely disagree, which is the whole point - and at TURF they disagree BY
+  DESIGN.** A Wash-Dry-Fold or Press bag left at **TURF (`LX-003`)** is delivered within 24 hours
+  of the drop **whether or not express was paid for**. That is an operational exemption the owner
+  set deliberately: TURF has only **2** collection/delivery slots against **4** at THE RISE
+  (`LX-0001`) and AIR (`LX-002`), and volume there is still low, so the van goes back fast
+  regardless of what the customer bought. The 24-hour rule therefore read a REGULAR bag as
+  express: **LX-HfgJa / order 94094, 2026-11-24** - deposited 6:38 AM, delivery 11:00 PM the same
+  day = 16 hours - billed at the BGC express rate (6kg x 90 x the TURF 50% = 270) when the Regular
+  rate was 6kg x 70 x 50% = 210. **60 pesos over** (the owner settled that with the customer
+  directly).
+  - **The fast schedule was CORRECT and the price was wrong**, which is the whole case for reading
+    the turnaround off the feed. The bag was meant to come back in 16 hours.
+  - ⚠ **The exemption is TURF-only and temporary by its own terms** - it rests on 2 slots and
+    low volume. More slots, or more volume, and TURF's Wash-Dry-Fold/Press regulars stop coming
+    back inside 24 hours. Nothing in this module depends on that, because the register no longer
+    reads the schedule at all; it matters to whoever maintains the **dashboard's** scheduling
+    logic, which is what decides the pickup and delivery times (PudoPro sends neither).
+- **TWO overcharges were found, with TWO DIFFERENT causes** (dashboard audit of 81 express locker
+  orders, 2026-11-24 - those are the only two):
+  | Ref | Order | Date | Charged | Correct | Over | Cause |
+  |---|---|---|---|---|---|---|
+  | `LX-9Iaep` | 90486 | 2026-09-27 | 910 | 700 | 210 | the **pickup** anchor, fixed the same day by `e1d7dfd` |
+  | `LX-HfgJa` | 94094 | 2026-11-24 | 270 | 210 | 60 | the TURF exemption, fixed by this rule |
+  `e1d7dfd` ("Lockers: the turnaround counts from the deposit, not the pickup") moved `diffHours`
+  onto the deposit. Before it, a locker order measured **pickup -> delivery**, which is SHORTER
+  than the customer's actual wait and therefore read express far too readily - that is 90486, and
+  it is a bug that was already gone before this one was found. The owner settled both with the
+  customers directly.
+- **The SCHEDULE is the dashboard's job, and nothing cross-checks it any more.** The register used
+  to derive the turnaround from the dates, so a wrong schedule at least showed up as a wrong
+  price. It now trusts the feed and ignores the dates, so an express bag scheduled a week out is
+  billed express, delivered late, and complained about by nothing. The dashboard
+  (dashboard.laundryx.app) is the only place that can hold the schedule to the promised
+  turnaround.
+- **It wins on EVERY locker service**, not only the two with the 24-hour clash - the owner's call,
+  confirmed 2026-11-24 when it was put to them explicitly. A turnaround the customer chose and paid
+  for is the agreed fact on any of them; a second rule for Shoe Clean and Dry/Wet Clean would be a
+  second answer to one question.
 - **The derivation is kept as the FALLBACK** (`?? super.turnaroundType`), for a drop-off whose
   `turnaround` the feed never sent or spelled in words neither "regular" nor "express" appears in.
   `lockerTurnaround` returns `null` there, and the old reading stands rather than nothing.
@@ -1231,8 +1269,8 @@ What the contact on an order must hold depends on the service type. ONE table sa
   action)` (`overrides/pos_store.js`), which `editPartnerContext()` spreads into the action's
   context. ⚠ it clears in a `finally` - a key left behind would make **the next contact
   anybody edited, anywhere in Odoo** refuse to save. Three paths open that form while an order is
-  being set up and all three go through it: the modal's `addCustomerDetails()` (the picker), its
-  `editSelectedPartner()` (straight into the chosen customer's form), and
+  being set up and all three go through it: the modal's `createCustomer()` (a blank contact
+  form), its `editSelectedPartner()` (straight into the chosen customer's form), and
   `product_screen_patch`'s re-open after the modal hands back `editPartner`.
 - **The required boxes are marked BLUE before anything is wrong** -
   `static/src/contact_form/laundry_required_fields.scss`, a blue border and tint on an empty
@@ -1292,16 +1330,91 @@ What the contact on an order must hold depends on the service type. ONE table sa
 - **The modal still asks too**, in `canConfirm` via `contactOk` - the form's `required` covers a
   contact being *saved*, and this covers one that was already in the book half finished. Both read
   the one table, so they cannot disagree.
-- **`addCustomerDetails()` opens the CORE customer picker on top of the modal**, so details can be
-  added without losing the service type and schedule already keyed in (the same nesting the locker
-  picker uses). Create and Edit both live in that picker, which is why ONE method serves a new
-  customer and a returning one whose record is short of something. The partner is read back off
-  the **order**, not from the return value - the picker is what sets it there.
-  - ⚠ it sets **`order._laundryPartnerPickAllowed`** for the duration, because
-    `PosStore.selectPartner` otherwise blocks the picker on an order with no chosen purpose.
-    Without the flag the button is dead on a *skipped* order being completed
-    (`_needsLaundrySetup === false` + no `laundry_service_type` yet).
+- **New Customer opens a BLANK contact form, never the customer list** - v1.5.30,
+  `createCustomer()`, which calls `PosStore.editPartner()` with **no partner** (core reads the
+  missing `resId` as a record to create). The button says **Create Customer**.
+  - **Because the two answers to "who is this order for?" must not be able to reach each
+    other's.** It opened the core PICKER until v1.5.30, on the reasoning that Create and Edit
+    both live in there so one method could serve a new customer and a returning one whose
+    record is short of something. A picker is a LIST, and the button beside Create on each row
+    says **Edit**: on **2026-12-12** a cashier taking a walk-in pressed Edit instead, and the
+    contact she was standing on - the owner's own, which core force-loads into every session -
+    was renamed and re-addressed to the new customer, with a real PHP 520 sale rung up against
+    it. Nothing refused it, because overwriting the selected contact is exactly what Edit does.
+    See `laundry_pos_hidden` above for the other half of that fix.
+  - **An existing customer is edited from the Returning Customer search only**, where one has
+    been chosen deliberately - the row's `Edit Details`, and the green card's.
+  - **The ONE route by which Create lands on an existing customer is the duplicate-number
+    dialog**, which offers the contact that already holds the number
+    (`overrides/pos_store.js editPartner`). That is the point of the rule rather than a hole in
+    it: the number is in the book, so there is nobody new to create. The partner is therefore
+    read back from the **return value** and put on the order with `setPartnerToCurrentOrder`.
+  - ⚠ **`order._laundryPartnerPickAllowed` is GONE** (v1.5.30). It was the modal's escape
+    hatch past `PosStore.selectPartner`'s idle-order guard, needed only because the modal opened
+    the picker; a blank contact form does not come through `selectPartner` at all. Don't
+    re-introduce a path from this step into the customer list.
 - **Skip for now still skips** - it saves a partial setup by design and is not gated.
+
+## A STAFF contact is NOT a customer - v1.5.30 (owner's own contact, v1.5.29)
+Core FORCE-LOADS the logged-in user's own contact into every register session -
+`res.partner._load_pos_data_domain` ends with `limited_partner_ids.add(self.env.user.partner_id.id)`
+("Ensure current user is included") - so the owner's contact has always sat in the customer list,
+indistinguishable from a customer. **On 2026-12-12 a cashier serving a walk-in pressed Edit on it
+instead of Create**: the administrator's contact was renamed to the customer's name, re-addressed,
+tagged WASH WHITE SEPARATE, and a real PHP 520 Pickup & Delivery sale was rung up against it. Nothing
+refused it, because as far as the register was concerned that WAS the selected customer. (The data was
+put back by hand, and the customer given a contact of her own.)
+- **`res.partner.laundry_pos_hidden`** ("Hide in Register") - computed-stored, True for a contact
+  that is **STAFF**, which in this database means either of two things:
+  1. it holds an **INTERNAL** login (`res.users.share = False`) - the owner's own contact, the one
+     core force-loads; or
+  2. it is an **EMPLOYEE's work contact** (`hr.employee.work_contact_id`).
+  - **The second half is what covers the shop floor, and it is most of them.** Of 18 employees on
+    production exactly ONE holds a login; the other 17 - BETH, NITA, CARL, JANE and the rest - are
+    ordinary contacts that sat in the customer search like anybody else. Hiding only logins (which
+    is all v1.5.29 did) left the same accident waiting on a different name.
+  - **Checked before widening it: not one of those 17 carries a single order** (zero `pos.order`
+    rows across all of them, 2026-12-14), so nothing real is taken out of the book. The 69 orders
+    on a staff contact are all on the owner's own.
+  - **Archived counts on both sides** - an archived login and a former employee are both still
+    staff, and a contact that stopped being offered as a customer must not start being offered
+    again the day somebody leaves.
+  - A **PORTAL** user is NOT hidden: a portal login is how a real customer reads their own orders,
+    and several of this shop's customers have one.
+  - ⚠ `hr.employee` is reachable because `pos_hr` (a dependency) pulls in `hr`; `employee_ids` on
+    `res.partner` is `hr`'s own inverse of `work_contact_id`, which is what `@api.depends` watches.
+  - ⚠ **A stored computed field is only recomputed when its column is NEW**, so widening the rule
+    needs `migrations/19.0.1.5.30/post-migrate.py` for any database that already ran 1.5.29. It
+    does the widening in SQL and no-ops where the field did not exist yet.
+- **Writable (`readonly=False`)**, so the rule has an escape hatch both ways - a contact can be
+  hidden by hand without being staff, and a staff member who really is a customer can be shown.
+- **It changes NOTHING outside the register.** A hidden contact is still searched, opened and
+  edited exactly as before in Contacts, in the back-office Point of Sale menus, and in every other
+  app - the flag is read only by `utils/partner_search.js`, which is loaded by the register bundle.
+- ⚠ **Hidden from the SEARCHES, never from the data load.** `_load_pos_data_domain` is left alone.
+  The owner's contact carries years of orders and those orders load into the Order List; dropping
+  the partner they point at would leave them referencing a record the browser does not hold.
+- **ONE place decides it, which is why all five pickers are covered** -
+  `utils/partner_search.js` is where both halves of every customer search are built, so
+  `partnerIsHiddenInPos()` in `partnerMatchesQuery` plus a `laundry_pos_hidden = false` term on
+  `buildPartnerSearchDomain` reaches the native Choose-customer list, the New Order modal, the
+  Settle modal, the Orders customer bar and the locker claim at once.
+- ⚠ **The two NO-QUERY lists need their own filter**, because `partnerMatchesQuery` never runs on
+  them: `PartnerList.getPartners` with a blank query (core hands back everything loaded - which is
+  exactly the list the owner's contact is force-loaded into) and the Settle modal's default
+  "customers who carry a balance".
+- ⚠ **The domain term is appended only when there ARE words.** An empty query must keep returning
+  an EMPTY domain - core's `get_new_partner` reads that as "load the next page of the limited set",
+  and any term at all sends it searching the whole contact book, which breaks the picker's paging.
+- ⚠ **The three `get_new_partner` calls that fetch ONE partner by id** (the phone-twin pick in
+  `pos_store.js` / `partner_form_controller.js`, and the locker claim) build their own domain and
+  are deliberately NOT filtered - they are fetching a contact that has already been chosen.
+- **Deliberately NOT a checkbox on the contact form.** The register runs as the admin user, so a
+  form checkbox would be tickable by a cashier, and a customer who silently vanishes from the
+  counter is a worse problem than the one this solves. It is an `optional="hide"` column on the
+  back-office Contacts list instead (`views/res_partner_views.xml`) - the one place the flag can be
+  seen and set. ⚠ "hide", unlike the POS Orders list rule above: this column is for diagnosis, not
+  for reading every day.
 
 ## Important Files NOT to Break
 - `models/pos_order.py` — do NOT add `_load_pos_data_fields`; keep order fields computed (not related).

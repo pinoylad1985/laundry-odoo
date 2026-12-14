@@ -286,38 +286,43 @@ export class NewOrderModal extends Component {
     }
 
     /**
-     * Open the core customer picker ON TOP of this modal, so a number can be
-     * added without losing the service type and schedule already keyed in.
-     * Create and Edit both live in there, which is why one button serves a new
-     * customer and a returning one whose record has no number.
+     * New Customer opens a BLANK contact form - never the customer list.
+     *
+     * It used to open the core picker, on the reasoning that Create and Edit
+     * both live in there so one button could serve either kind of customer.
+     * The picker is a LIST, and the row's button next to Create says Edit: on
+     * 2026-12-12 a cashier taking a walk-in pressed Edit instead, and the
+     * contact she happened to be standing on was overwritten with the new
+     * customer's name and address, with a real sale rung up against it.
+     * Nothing refused it, because an edit of the selected customer is exactly
+     * what that button does.
+     *
+     * So the two answers to "who is this order for?" now open two different
+     * things, and neither can reach the other's: New Customer opens an empty
+     * form (`editPartner` with NO partner - core reads the missing resId as a
+     * record to create), and an existing customer is edited only from the
+     * Returning Customer search, where one has been chosen deliberately.
+     *
+     * The form still opens with this order's required fields marked
+     * (PosStore.withLaundryContactNeeds), so the gaps are shown in the boxes
+     * they belong to and the save is refused there - rather than being
+     * reported back here, a screen away from the fields.
      */
-    async addCustomerDetails() {
-        const order = this.pos.getOrder();
-        if (!order) {
-            return;
-        }
-        // Our own selectPartner override blocks the picker on an order with no
-        // chosen purpose (the idle-order guard in overrides/pos_store.js). This
-        // IS that purpose being filled in, so it is waved through for one call.
-        order._laundryPartnerPickAllowed = true;
-        try {
-            // The contact form opens with this order's required fields marked
-            // (PosStore.withLaundryContactNeeds), so the gaps are shown in the
-            // boxes they belong to and the save is refused there - rather than
-            // being reported back here, a screen away from the fields.
-            await this.pos.withLaundryContactNeeds(this.state.serviceType, () =>
-                this.pos.selectPartner(order)
-            );
-        } finally {
-            order._laundryPartnerPickAllowed = false;
-        }
-        // Read it back off the ORDER rather than the return value: the picker
-        // is what sets it there, and that is the value the rest of the module
-        // treats as the customer.
-        const partner = order.getPartner?.();
-        if (partner) {
-            this.state.selectedPartner = partner;
+    async createCustomer() {
+        // Read back, because the form may hand back a DIFFERENT customer: the
+        // duplicate-number dialog offers the contact that already holds the
+        // number (see overrides/pos_store.js editPartner). That is the one
+        // route by which this button lands on an existing customer, and it is
+        // the point of the rule rather than a hole in it - the number is
+        // already in the book, so there is nobody new to create.
+        const created = await this.pos.withLaundryContactNeeds(
+            this.state.serviceType,
+            () => this.pos.editPartner()
+        );
+        if (created) {
+            this.state.selectedPartner = created;
             this.state.partnerQuery = "";
+            this.pos.setPartnerToCurrentOrder(created);
         }
     }
 
