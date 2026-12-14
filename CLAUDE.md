@@ -1355,7 +1355,7 @@ What the contact on an order must hold depends on the service type. ONE table sa
     re-introduce a path from this step into the customer list.
 - **Skip for now still skips** - it saves a partial setup by design and is not gated.
 
-## The owner's own contact is NOT a customer - v1.5.29
+## A STAFF contact is NOT a customer - v1.5.30 (owner's own contact, v1.5.29)
 Core FORCE-LOADS the logged-in user's own contact into every register session -
 `res.partner._load_pos_data_domain` ends with `limited_partner_ids.add(self.env.user.partner_id.id)`
 ("Ensure current user is included") - so the owner's contact has always sat in the customer list,
@@ -1365,10 +1365,32 @@ tagged WASH WHITE SEPARATE, and a real PHP 520 Pickup & Delivery sale was rung u
 refused it, because as far as the register was concerned that WAS the selected customer. (The data was
 put back by hand, and the customer given a contact of her own.)
 - **`res.partner.laundry_pos_hidden`** ("Hide in Register") - computed-stored, True for a contact
-  that holds an **INTERNAL** login. A **PORTAL** user is NOT hidden: a portal login is how a real
-  customer reads their own orders, and several of this shop's customers have one.
+  that is **STAFF**, which in this database means either of two things:
+  1. it holds an **INTERNAL** login (`res.users.share = False`) - the owner's own contact, the one
+     core force-loads; or
+  2. it is an **EMPLOYEE's work contact** (`hr.employee.work_contact_id`).
+  - **The second half is what covers the shop floor, and it is most of them.** Of 18 employees on
+    production exactly ONE holds a login; the other 17 - BETH, NITA, CARL, JANE and the rest - are
+    ordinary contacts that sat in the customer search like anybody else. Hiding only logins (which
+    is all v1.5.29 did) left the same accident waiting on a different name.
+  - **Checked before widening it: not one of those 17 carries a single order** (zero `pos.order`
+    rows across all of them, 2026-12-14), so nothing real is taken out of the book. The 69 orders
+    on a staff contact are all on the owner's own.
+  - **Archived counts on both sides** - an archived login and a former employee are both still
+    staff, and a contact that stopped being offered as a customer must not start being offered
+    again the day somebody leaves.
+  - A **PORTAL** user is NOT hidden: a portal login is how a real customer reads their own orders,
+    and several of this shop's customers have one.
+  - ⚠ `hr.employee` is reachable because `pos_hr` (a dependency) pulls in `hr`; `employee_ids` on
+    `res.partner` is `hr`'s own inverse of `work_contact_id`, which is what `@api.depends` watches.
+  - ⚠ **A stored computed field is only recomputed when its column is NEW**, so widening the rule
+    needs `migrations/19.0.1.5.30/post-migrate.py` for any database that already ran 1.5.29. It
+    does the widening in SQL and no-ops where the field did not exist yet.
 - **Writable (`readonly=False`)**, so the rule has an escape hatch both ways - a contact can be
-  hidden by hand without being a user, and a staff member who really is a customer can be shown.
+  hidden by hand without being staff, and a staff member who really is a customer can be shown.
+- **It changes NOTHING outside the register.** A hidden contact is still searched, opened and
+  edited exactly as before in Contacts, in the back-office Point of Sale menus, and in every other
+  app - the flag is read only by `utils/partner_search.js`, which is loaded by the register bundle.
 - ⚠ **Hidden from the SEARCHES, never from the data load.** `_load_pos_data_domain` is left alone.
   The owner's contact carries years of orders and those orders load into the Order List; dropping
   the partner they point at would leave them referencing a record the browser does not hold.
