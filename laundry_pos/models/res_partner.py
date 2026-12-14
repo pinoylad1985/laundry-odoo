@@ -131,11 +131,63 @@ class ResPartner(models.Model):
         for partner in self:
             partner.pos_tag_names = ", ".join(partner.category_id.mapped('name'))
 
+    # --- Contacts the REGISTER must never offer as a customer -------------
+    #
+    # Core FORCE-LOADS the logged-in user's own contact into every register
+    # session - `res.partner._load_pos_data_domain` ends with
+    # `limited_partner_ids.add(self.env.user.partner_id.id)  # Ensure current
+    # user is included` - so the owner's own contact has always sat in the
+    # customer list, indistinguishable from a customer.
+    #
+    # On 2026-12-12 a cashier serving a walk-in pressed Edit on it instead of
+    # Create: the administrator's contact was renamed to the customer's name,
+    # re-addressed, tagged, and a real sale was rung up against it. Nothing
+    # refused it, because as far as the register was concerned it was simply
+    # the customer that happened to be selected.
+    #
+    # So a contact that belongs to an INTERNAL user is hidden from every
+    # customer search in the module. A PORTAL user is not hidden - a portal
+    # login is how a real customer looks at their own orders, and several of
+    # this shop's customers have one.
+    #
+    # ⚠ Hidden from the SEARCHES, not from the data load. The owner's contact
+    # carries years of historical orders, and those orders are loaded into the
+    # register's Order List; dropping the partner they point at would leave
+    # them referencing a record the browser does not hold. Only the five
+    # customer pickers filter it out (utils/partner_search.js, the one place
+    # both the client-side match and the server-side domain are built).
+    #
+    # Computed-stored but WRITABLE (`readonly=False`), so the rule has an
+    # escape hatch both ways: a contact can be hidden by hand without being a
+    # user, and a staff member who is genuinely also a customer can be shown.
+    laundry_pos_hidden = fields.Boolean(
+        string="Hide in Register",
+        compute="_compute_laundry_pos_hidden",
+        store=True,
+        readonly=False,
+        help="Never offered as a customer in the Point of Sale. Set "
+             "automatically for a contact that belongs to an internal user.",
+    )
+
+    @api.depends('user_ids', 'user_ids.share', 'user_ids.active')
+    def _compute_laundry_pos_hidden(self):
+        # ONE query rather than a read per partner: the field is stored, so
+        # installing it computes it over the whole contact book at once.
+        # Archived users count - an archived internal login is still staff.
+        internal = self.env['res.users'].sudo().with_context(active_test=False).search([
+            ('share', '=', False),
+            ('partner_id', 'in', self.ids),
+        ])
+        internal_partner_ids = set(internal.partner_id.ids)
+        for partner in self:
+            partner.laundry_pos_hidden = partner.id in internal_partner_ids
+
     @api.model
     def _load_pos_data_fields(self, config):
         fields_list = super()._load_pos_data_fields(config)
-        if 'pos_tag_names' not in fields_list:
-            fields_list.append('pos_tag_names')
+        for name in ('pos_tag_names', 'laundry_pos_hidden'):
+            if name not in fields_list:
+                fields_list.append(name)
         return fields_list
 
     # --- One customer per phone number -----------------------------------

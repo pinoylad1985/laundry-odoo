@@ -5,7 +5,11 @@ import { Dialog } from "@web/core/dialog/dialog";
 import { usePos } from "@point_of_sale/app/hooks/pos_hook";
 import { useService } from "@web/core/utils/hooks";
 import { CustomSelectCreateDialog } from "@point_of_sale/app/components/custom_select_create_dialog/custom_select_create_dialog";
-import { partnerMatchesQuery, buildPartnerSearchDomain } from "@laundry_pos/utils/partner_search";
+import {
+    partnerMatchesQuery,
+    buildPartnerSearchDomain,
+    partnerIsHiddenInPos,
+} from "@laundry_pos/utils/partner_search";
 
 /**
  * SETTLE hub action — a customer search where each row shows that customer's
@@ -74,8 +78,11 @@ export class SettleModal extends Component {
         const q = this.state.query.trim();
         const all = this.pos.models["res.partner"]?.getAll() ?? [];
         if (!q) {
-            // Default view = customers who carry a balance.
-            return all.filter((p) => (p.total_due || 0) !== 0);
+            // Default view = customers who carry a balance. Hidden contacts are
+            // filtered here as well as in partnerMatchesQuery: with nothing
+            // typed that match never runs, and a staff contact can carry a due
+            // like anyone else.
+            return all.filter((p) => (p.total_due || 0) !== 0 && !partnerIsHiddenInPos(p));
         }
         return all.filter((p) => partnerMatchesQuery(p, q));
     }

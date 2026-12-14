@@ -1341,6 +1341,45 @@ What the contact on an order must hold depends on the service type. ONE table sa
     (`_needsLaundrySetup === false` + no `laundry_service_type` yet).
 - **Skip for now still skips** - it saves a partial setup by design and is not gated.
 
+## The owner's own contact is NOT a customer - v1.5.29
+Core FORCE-LOADS the logged-in user's own contact into every register session -
+`res.partner._load_pos_data_domain` ends with `limited_partner_ids.add(self.env.user.partner_id.id)`
+("Ensure current user is included") - so the owner's contact has always sat in the customer list,
+indistinguishable from a customer. **On 2026-12-12 a cashier serving a walk-in pressed Edit on it
+instead of Create**: the administrator's contact was renamed to the customer's name, re-addressed,
+tagged WASH WHITE SEPARATE, and a real PHP 520 Pickup & Delivery sale was rung up against it. Nothing
+refused it, because as far as the register was concerned that WAS the selected customer. (The data was
+put back by hand, and the customer given a contact of her own.)
+- **`res.partner.laundry_pos_hidden`** ("Hide in Register") - computed-stored, True for a contact
+  that holds an **INTERNAL** login. A **PORTAL** user is NOT hidden: a portal login is how a real
+  customer reads their own orders, and several of this shop's customers have one.
+- **Writable (`readonly=False`)**, so the rule has an escape hatch both ways - a contact can be
+  hidden by hand without being a user, and a staff member who really is a customer can be shown.
+- ⚠ **Hidden from the SEARCHES, never from the data load.** `_load_pos_data_domain` is left alone.
+  The owner's contact carries years of orders and those orders load into the Order List; dropping
+  the partner they point at would leave them referencing a record the browser does not hold.
+- **ONE place decides it, which is why all five pickers are covered** -
+  `utils/partner_search.js` is where both halves of every customer search are built, so
+  `partnerIsHiddenInPos()` in `partnerMatchesQuery` plus a `laundry_pos_hidden = false` term on
+  `buildPartnerSearchDomain` reaches the native Choose-customer list, the New Order modal, the
+  Settle modal, the Orders customer bar and the locker claim at once.
+- ⚠ **The two NO-QUERY lists need their own filter**, because `partnerMatchesQuery` never runs on
+  them: `PartnerList.getPartners` with a blank query (core hands back everything loaded - which is
+  exactly the list the owner's contact is force-loaded into) and the Settle modal's default
+  "customers who carry a balance".
+- ⚠ **The domain term is appended only when there ARE words.** An empty query must keep returning
+  an EMPTY domain - core's `get_new_partner` reads that as "load the next page of the limited set",
+  and any term at all sends it searching the whole contact book, which breaks the picker's paging.
+- ⚠ **The three `get_new_partner` calls that fetch ONE partner by id** (the phone-twin pick in
+  `pos_store.js` / `partner_form_controller.js`, and the locker claim) build their own domain and
+  are deliberately NOT filtered - they are fetching a contact that has already been chosen.
+- **Deliberately NOT a checkbox on the contact form.** The register runs as the admin user, so a
+  form checkbox would be tickable by a cashier, and a customer who silently vanishes from the
+  counter is a worse problem than the one this solves. It is an `optional="hide"` column on the
+  back-office Contacts list instead (`views/res_partner_views.xml`) - the one place the flag can be
+  seen and set. ⚠ "hide", unlike the POS Orders list rule above: this column is for diagnosis, not
+  for reading every day.
+
 ## Important Files NOT to Break
 - `models/pos_order.py` — do NOT add `_load_pos_data_fields`; keep order fields computed (not related).
 - `static/src/overrides/pos_store.js` — `addNewOrder` must stay synchronous.
