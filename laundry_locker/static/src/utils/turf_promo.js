@@ -1,7 +1,7 @@
 /** @odoo-module **/
 
 // The TURF launch promotion: half off Wash-Dry-Fold on a bag left at the BGC
-// locker, up to and including 31 December 2026.
+// locker, up to and including 15 January 2027.
 //
 // It is a DISCOUNT on the line, not a lower price, so the receipt prints the
 // full price and what the customer saved beside it, and the Odoo reports can
@@ -21,12 +21,12 @@ export const TURF_PROMO = {
     code: "LX-003",
     percent: 50,
     // INCLUSIVE - an order rung up at any hour of this day still gets it.
-    lastDay: "2026-12-31",
+    lastDay: "2027-01-15",
 };
 
 // The cut-off as a LOCAL instant, built from the parts rather than parsed from
-// the string: `new Date("2026-12-31")` is read as UTC and would end the
-// promotion at 8 in the morning of the 31st here. Same trap as fmtDateLabel in
+// the string: `new Date("2027-01-15")` is read as UTC and would end the
+// promotion at 8 in the morning of the 15th here. Same trap as fmtDateLabel in
 // the New Order modal.
 function promoEndsAt() {
     const [y, m, d] = TURF_PROMO.lastDay.split("-").map(Number);
