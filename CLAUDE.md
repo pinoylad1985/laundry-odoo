@@ -1104,7 +1104,7 @@ so both places a number gets typed now **ASK** first and offer that customer.
 
 ## The TURF launch promotion - half off Wash-Dry-Fold - locker v1.1.44
 A bag left at the BGC locker gets **50% off every Wash-Dry-Fold line**, up to and including
-**31 December 2026**. All three facts live in ONE object - **`TURF_PROMO`** in
+**15 January 2027** (extended from 31 December 2026 at v1.1.46). All three facts live in ONE object - **`TURF_PROMO`** in
 `laundry_locker/static/src/utils/turf_promo.js` (`code` / `percent` / `lastDay`). Extend it by
 moving `lastDay`; end it early by moving `lastDay` into the past. Nothing else is touched.
 - **It is a DISCOUNT on the line, not a lower price** - the owner's call. Core's own orderline
@@ -1154,8 +1154,8 @@ moving `lastDay`; end it early by moving `lastDay` into the past. Nothing else i
 - **Judged on the clock NOW, not on the order's date.** The discount is decided as the sale is rung
   up and then lives on the line as a stored value, so a reprint or a refund months later reads back
   what was actually charged instead of re-deciding it.
-- ⚠ `promoEndsAt()` builds the cut-off from the date's PARTS, not `new Date("2026-12-31")` - a bare
-  date string is parsed as UTC and would end the promotion at 8 in the morning of the 31st here.
+- ⚠ `promoEndsAt()` builds the cut-off from the date's PARTS, not `new Date("2027-01-15")` - a bare
+  date string is parsed as UTC and would end the promotion at 8 in the morning of the 15th here.
   Same trap as `fmtDateLabel` in the New Order modal.
 - `setLineDiscount` guards `line.setDiscount` with a direct assignment, the way this module guards
   `removeOrderline`: the deployed build is not always the public 19.0 source, and a promotion must
